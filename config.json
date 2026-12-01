@@ -1,0 +1,10 @@
+{
+  "paginas": [
+    { "nombre": "web /", "url": "https://automateflow.es/", "texto": "AutomateFlow" },
+    { "nombre": "web /contacto/", "url": "https://automateflow.es/contacto/", "texto": "Escríbenos por WhatsApp" },
+    { "nombre": "web /pack-facturacion/", "url": "https://automateflow.es/pack-facturacion/", "texto": "Pack Facturación" }
+  ],
+  "ping": { "nombre": "webhook formularios", "url": "https://ssn8n.automateflow.net/webhook/formularios-web" },
+  "prueba": "https://ssn8n.automateflow.net/webhook/vigilancia-web",
+  "etiqueta": "caida"
+}

@@ -55,18 +55,32 @@ async function vigilar() {
   const abiertas = await github('GET', `/issues?state=open&labels=${config.etiqueta}&per_page=1`);
   const issue = abiertas[0];
   const ahora = new Date();
-  const abierta = issue ? { numero: issue.number, actualizada: new Date(issue.updated_at) } : null;
+  const PENDIENTE = 'sin-avisar';
+  const abierta = issue ? { numero: issue.number, actualizada: new Date(issue.updated_at), pendiente: issue.labels.some((l) => l.name === PENDIENTE) } : null;
   const { accion } = decidir({ fallos, abierta, ahora });
   const desde = issue ? new Date(issue.created_at) : ahora;
   const texto = mensaje(accion, { fallos, desde, ahora });
   console.log(`Fallos: ${fallos.join(', ') || 'ninguno'} → ${accion}`);
   if (accion === 'nada') return;
-  await telegram(texto);
-  if (accion === 'abrir') await github('POST', '/issues', { title: `Caída: ${fallos.join(', ')}`, body: texto.replace(/<\/?b>/g, '**'), labels: [config.etiqueta] });
-  if (accion === 'recordar') await github('POST', `/issues/${issue.number}/comments`, { body: `Sigue caída: ${fallos.join(', ')}` });
+  // Primero se escribe en GitHub (el estado) y después se avisa: si GitHub falla no hay aviso y la Action sale en rojo;
+  // si falla Telegram, la issue queda con la etiqueta «sin-avisar» y la siguiente pasada lo reintenta.
+  if (accion === 'abrir') {
+    const nueva = await github('POST', '/issues', { title: `Caída: ${fallos.join(', ')}`, body: texto.replace(/<\/?b>/g, '**'), labels: [config.etiqueta, PENDIENTE] });
+    await telegram(texto);
+    await github('DELETE', `/issues/${nueva.number}/labels/${PENDIENTE}`);
+  }
+  if (accion === 'reavisar') {
+    await telegram(texto);
+    await github('DELETE', `/issues/${issue.number}/labels/${PENDIENTE}`);
+  }
+  if (accion === 'recordar') {
+    await github('POST', `/issues/${issue.number}/comments`, { body: `Sigue caída: ${fallos.join(', ')}` });
+    await telegram(texto);
+  }
   if (accion === 'cerrar') {
     await github('POST', `/issues/${issue.number}/comments`, { body: texto.replace(/<\/?b>/g, '**') });
     await github('PATCH', `/issues/${issue.number}`, { state: 'closed' });
+    await telegram(texto);
   }
 }
 

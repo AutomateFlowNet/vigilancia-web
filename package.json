@@ -3,5 +3,5 @@
   "private": true,
   "type": "module",
   "description": "Vigila automateflow.es y el webhook de formularios desde GitHub Actions y avisa por Telegram.",
-  "scripts": { "test": "node --test lib/*.test.mjs" }
+  "scripts": { "test": "node --test lib/*.test.mjs disparador/*.test.mjs" }
 }

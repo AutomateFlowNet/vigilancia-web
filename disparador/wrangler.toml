@@ -1,0 +1,8 @@
+name = "vigilancia-web-disparador"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = false
+
+[triggers]
+# Mismos horarios que .github/workflows/vigilar.yml (UTC)
+crons = ["4,19,34,49 * * * *", "37 6 * * *"]

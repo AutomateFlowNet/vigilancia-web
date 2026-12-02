@@ -5,7 +5,7 @@ run-name: ${{ (github.event.schedule == '37 6 * * *' || inputs.modo == 'prueba')
 
 on:
   schedule:
-    - cron: '*/15 * * * *'   # vigilar
+    - cron: '4,19,34,49 * * * *'   # vigilar cada 15 min, fuera de las horas en punto (las de más carga en GitHub)
     - cron: '37 6 * * *'     # prueba diaria (07:37 en invierno, 08:37 en verano), fuera de los minutos del */15
   workflow_dispatch:
     inputs:

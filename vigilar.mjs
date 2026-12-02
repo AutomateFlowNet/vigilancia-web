@@ -4,7 +4,7 @@
 //   node vigilar.mjs prueba               → prueba diaria de las vías de entrega (flujo «Web · vigilancia» de n8n)
 // Entorno: TELEGRAM_TOKEN, TELEGRAM_CHAT, VIGILANCIA_CLAVE, GITHUB_TOKEN, GITHUB_REPOSITORY.
 import { readFileSync } from 'node:fs';
-import { decidir, mensaje, comprobarConReintento, evaluarPing } from './lib/estado.mjs';
+import { decidir, mensaje, comprobarConReintento, evaluarPing, revisarPagina, mensajePrueba, resumenPublico, enVentanaControl, pruebaPerdida } from './lib/estado.mjs';
 
 const config = JSON.parse(readFileSync(new URL('./config.json', import.meta.url), 'utf8'));
 const [modo = 'vigilar'] = process.argv.slice(2);
@@ -37,20 +37,31 @@ async function comprobar() {
   if (simular) paginas.push({ nombre: 'web /pagina-que-no-existe/ (simulada)', url: 'https://automateflow.es/pagina-que-no-existe/', texto: 'x' });
   const pruebas = paginas.map((p) => [p.nombre, async () => {
     const r = await conTiempo(p.url);
-    return r.status === 200 && (await r.text()).includes(p.texto);
+    const motivo = revisarPagina(r.status, await r.text(), p.texto);
+    if (motivo) throw new Error(motivo);
+    return true;
   }]);
   pruebas.push([config.ping.nombre, async () => {
     // Cuerpo vacío: el flujo lo rechaza con 400 sin entregar nada
     const r = await conTiempo(config.ping.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     let cuerpo = null;
     try { cuerpo = await r.json(); } catch { /* sin JSON */ }
-    return evaluarPing(r.status, cuerpo);
+    if (!evaluarPing(r.status, cuerpo)) throw new Error(`responde HTTP ${r.status} (se esperaba 400 sin entregar)`);
+    return true;
   }]);
   const resultados = await Promise.all(pruebas.map(async ([nombre, fn]) => [nombre, await comprobarConReintento(fn, ESPERA)]));
-  return resultados.filter(([, bien]) => !bien).map(([nombre]) => nombre);
+  return resultados.filter(([, r]) => r !== true).map(([nombre, motivo]) => `${nombre}: ${motivo}`);
+}
+
+async function controlPrueba() {
+  const ahora = new Date();
+  if (!enVentanaControl(ahora)) return;
+  const { workflow_runs: runs } = await github('GET', `/actions/runs?created=>=${ahora.toISOString().slice(0, 10)}&per_page=100`);
+  if (pruebaPerdida(runs, ahora)) await telegram('⚠️ Hoy no se ha hecho la <b>prueba diaria de entrega</b> (GitHub no la lanzó). Se puede lanzar a mano en Actions con el modo «prueba».');
 }
 
 async function vigilar() {
+  await controlPrueba().catch((e) => console.log(`Control de la prueba diaria: ${e.message}`));
   const fallos = await comprobar();
   const abiertas = await github('GET', `/issues?state=open&labels=${config.etiqueta}&per_page=1`);
   const issue = abiertas[0];
@@ -92,10 +103,10 @@ async function prueba() {
   } catch (e) {
     resumen = { ok: false, flujo: `sin respuesta (${e.message})` };
   }
-  console.log(JSON.stringify(resumen));
-  if (resumen.ok) return;
-  const lineas = Object.entries(resumen).filter(([k, v]) => k !== 'ok' && v !== 'ok').map(([k, v]) => `${k}: ${v}`);
-  await telegram(`⚠️ <b>Prueba diaria de entrega</b>\n${lineas.join('\n').replace(/</g, '&lt;')}`);
+  // El log de la Action es público: solo si cada vía va bien o no, sin los mensajes de error (esos van por Telegram)
+  console.log(JSON.stringify(resumenPublico(resumen)));
+  const texto = mensajePrueba(resumen);
+  if (texto) await telegram(texto);
 }
 
 await (modo === 'prueba' ? prueba() : vigilar());

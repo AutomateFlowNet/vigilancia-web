@@ -1,11 +1,12 @@
 # Vigila automateflow.es y el webhook de formularios cada 15 minutos, y una vez al día prueba las vías de entrega.
 # Avisa por Telegram sin pasar por n8n. Cada caída queda como una issue con la etiqueta «caida».
 name: Vigilar
+run-name: ${{ (github.event.schedule == '37 6 * * *' || inputs.modo == 'prueba') && 'Prueba diaria' || 'Vigilar' }}
 
 on:
   schedule:
     - cron: '*/15 * * * *'   # vigilar
-    - cron: '30 6 * * *'     # prueba diaria (07:30 en invierno, 08:30 en verano)
+    - cron: '37 6 * * *'     # prueba diaria (07:37 en invierno, 08:37 en verano), fuera de los minutos del */15
   workflow_dispatch:
     inputs:
       modo:
@@ -19,6 +20,7 @@ on:
         default: false
 
 permissions:
+  actions: read
   issues: write
   contents: write
 
@@ -42,17 +44,19 @@ jobs:
           TELEGRAM_CHAT: ${{ secrets.TELEGRAM_CHAT }}
           VIGILANCIA_CLAVE: ${{ secrets.VIGILANCIA_CLAVE }}
           GITHUB_TOKEN: ${{ github.token }}
-          MODO: ${{ github.event_name == 'schedule' && (github.event.schedule == '30 6 * * *' && 'prueba' || 'vigilar') || inputs.modo }}
+          MODO: ${{ github.event_name == 'schedule' && (github.event.schedule == '37 6 * * *' && 'prueba' || 'vigilar') || inputs.modo }}
           SIMULAR: ${{ inputs.simular && '--simular' || '' }}
         run: node vigilar.mjs "$MODO" $SIMULAR
 
       # GitHub desactiva las Actions programadas de un repo público tras 60 días sin actividad: latido cada 30 días
       - name: Latido
+        if: always()
         run: |
           ultimo=$(git log -1 --format=%cI)
           if node -e "import('./lib/estado.mjs').then(m => process.exit(m.latidoPendiente(new Date('$ultimo'), new Date()) ? 0 : 1))"; then
             date -u +%FT%TZ > latido.txt
             git config user.name "vigilancia-web"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add latido.txt && git commit -m "chore: latido" && git push
+            git add latido.txt && git commit -m "chore: latido"
+            for i in 1 2 3; do git pull --rebase -q && git push && break; sleep 5; done
           fi
